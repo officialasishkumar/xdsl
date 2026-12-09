@@ -333,6 +333,26 @@ def _convert_select(
     val_map[op.res] = builder.select(val_map[op.cond], val_map[op.lhs], val_map[op.rhs])
 
 
+def _add_phi_incoming(
+    op: Operation,
+    dest: Block,
+    operands: Sequence[SSAValue],
+    val_map: dict[SSAValue, ir.Value],
+    block_map: dict[Block, LLVMBlock],
+):
+    """
+    Register the values that the terminator `op` forwards to the arguments of
+    `dest` as incoming values of the corresponding phi nodes.
+    """
+    parent = op.parent_block()
+    assert parent is not None
+    current_block = block_map[parent]
+    for arg, val in zip(dest.args, operands):
+        phi = val_map[arg]
+        assert isinstance(phi, PhiInstr)
+        phi.add_incoming(val_map[val], current_block)
+
+
 def _convert_br(
     op: llvm.BrOp,
     builder: ir.IRBuilder,
@@ -340,13 +360,7 @@ def _convert_br(
     block_map: dict[Block, LLVMBlock],
 ):
     dest = op.successor
-    parent = op.parent_block()
-    assert parent is not None
-    current_block = block_map[parent]
-    for arg, val in zip(dest.args, op.arguments):
-        phi = val_map[arg]
-        assert isinstance(phi, PhiInstr)
-        phi.add_incoming(val_map[val], current_block)
+    _add_phi_incoming(op, dest, op.arguments, val_map, block_map)
     builder.branch(block_map[dest])
 
 
@@ -358,17 +372,8 @@ def _convert_condbr(
 ):
     then_block = op.then_block
     else_block = op.else_block
-    parent = op.parent_block()
-    assert parent is not None
-    current_block = block_map[parent]
-    for arg, val in zip(then_block.args, op.then_arguments):
-        phi = val_map[arg]
-        assert isinstance(phi, PhiInstr)
-        phi.add_incoming(val_map[val], current_block)
-    for arg, val in zip(else_block.args, op.else_arguments):
-        phi = val_map[arg]
-        assert isinstance(phi, PhiInstr)
-        phi.add_incoming(val_map[val], current_block)
+    _add_phi_incoming(op, then_block, op.then_arguments, val_map, block_map)
+    _add_phi_incoming(op, else_block, op.else_arguments, val_map, block_map)
     builder.cbranch(val_map[op.cond], block_map[then_block], block_map[else_block])
 
 
